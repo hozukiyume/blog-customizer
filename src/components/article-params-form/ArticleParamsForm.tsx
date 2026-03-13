@@ -1,11 +1,10 @@
-import { FormEvent, useState, useRef } from 'react';
+import { FormEvent, useState, useRef, useEffect } from 'react';
 import clsx from 'clsx';
 
 import { ArrowButton } from 'src/ui/arrow-button';
 import { Button } from 'src/ui/button';
 import { RadioGroup } from 'src/ui/radio-group';
 import { Select } from 'src/ui/select';
-import { useOutsideClickClose } from 'src/ui/select/hooks/useOutsideClickClose';
 import { Separator } from 'src/ui/separator';
 import { Text } from 'src/ui/text';
 
@@ -22,6 +21,54 @@ import {
 	ArticleStateType,
 } from '../../constants/articleProps';
 
+// хук для закрытия по клику вне элемента и по Escape
+type UseCloseOnOutsideClickOrEsc = {
+	isFormOpen: boolean; // флаг, открыт ли элемент (например, модальное окно или форма)
+	onClose?: () => void; // колбэк, вызываемый при закрытии
+	formRef: React.RefObject<HTMLElement>; // ссылка на DOM-элемент, вне которого отслеживаем клик
+};
+
+const useCloseOnOutsideClickOrEsc = ({
+	isFormOpen,
+	formRef,
+	onClose,
+}: UseCloseOnOutsideClickOrEsc) => {
+	useEffect(() => {
+		if (!isFormOpen) {
+			// если элемент закрыт, обработчики не нужны
+			return;
+		}
+
+		const handleClick = (event: MouseEvent) => {
+			// если клик был вне элемента — вызываем onClose
+			if (
+				formRef.current &&
+				event.target instanceof Node &&
+				!formRef.current?.contains(event.target)
+			) {
+				onClose?.();
+			}
+		};
+
+		const handleKeyDown = (event: KeyboardEvent) => {
+			// закрытие по нажатию Escape
+			if (event.key === 'Escape') {
+				onClose?.();
+			}
+		};
+
+		// добавляем обработчики
+		window.addEventListener('mousedown', handleClick);
+		window.addEventListener('keydown', handleKeyDown);
+
+		// убираем обработчики при размонтировании или изменении зависимостей
+		return () => {
+			window.removeEventListener('mousedown', handleClick);
+			window.removeEventListener('keydown', handleKeyDown);
+		};
+	}, [isFormOpen, formRef, onClose]);
+};
+
 type ArticleParamsFormProps = {
 	articleState: ArticleStateType;
 	setArticleState: (value: ArticleStateType) => void;
@@ -32,22 +79,21 @@ export const ArticleParamsForm = ({
 	setArticleState,
 }: ArticleParamsFormProps) => {
 	// состояние открытия/закрытия сайдбара
-	const [isOpen, setIsOpen] = useState(false);
+	const [isFormOpen, setIsFormOpen] = useState(false);
 
 	// Ref для определения клика вне сайдбара
 	const sidebarRef = useRef<HTMLDivElement>(null);
 
 	// открытие/закрытие сайдбара при нажатии на стрелочку
 	const handleToggle = () => {
-		setIsOpen(!isOpen);
+		setIsFormOpen(!isFormOpen);
 	};
 
-	// хук для закрытия сайдбара при клике вне его
-	useOutsideClickClose({
-		isOpen,
-		rootRef: sidebarRef,
-		onClose: () => setIsOpen(false),
-		onChange: setIsOpen,
+	// хук для закрытия сайдбара при клике вне его и по Escape
+	useCloseOnOutsideClickOrEsc({
+		isFormOpen: isFormOpen,
+		formRef: sidebarRef,
+		onClose: () => setIsFormOpen(false),
 	});
 
 	// состояние формы - изменяется сразу, но не применяется до нажатия на 'применить'
@@ -76,10 +122,12 @@ export const ArticleParamsForm = ({
 
 	return (
 		<>
-			<ArrowButton isOpen={isOpen} onClick={handleToggle} />
+			<ArrowButton isOpen={isFormOpen} onClick={handleToggle} />
 			<aside
 				ref={sidebarRef}
-				className={clsx(styles.container, { [styles.container_open]: isOpen })}>
+				className={clsx(styles.container, {
+					[styles.container_open]: isFormOpen,
+				})}>
 				<form
 					className={styles.form}
 					onSubmit={handleSubmit}
